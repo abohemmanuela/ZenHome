@@ -47,6 +47,8 @@ export const serviceArea = {
   note: "Expanding over time.",
 };
 
+export const serviceAreaMessage = `We serve ${serviceArea.states.join(" and ")} — including ${serviceArea.cities.join(", ")} — and we're ${serviceArea.note.toLowerCase()}.`;
+
 export const serviceCategories: ServiceCategory[] = [
   {
     key: "exterior",

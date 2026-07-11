@@ -2,8 +2,8 @@ import ChatWidget from "./ChatWidget";
 
 export default function Home() {
   return (
-    <div className="flex flex-1 flex-col bg-zinc-50 dark:bg-black">
+    <main className="flex min-h-0 flex-1 flex-col">
       <ChatWidget />
-    </div>
+    </main>
   );
 }

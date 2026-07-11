@@ -1,13 +1,13 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import {
   about,
   booking,
   contact,
   fallback,
   howItWorks,
-  serviceArea,
+  serviceAreaMessage,
   serviceCategories,
   trust,
   type ServiceCategory,
@@ -20,16 +20,19 @@ type Message = {
 };
 
 type Mode = "idle" | "category";
+type CategoryStep = "list" | "detail";
 
 type BotResult = {
   text: string;
   quickReplies: string[];
   mode: Mode;
+  categoryStep: CategoryStep | null;
 };
 
 const STARTER_QUICK_REPLIES = [
   "What does ZenHome do?",
   "What services do you offer?",
+  "Where do you serve?",
   "How do I book?",
   "Contact info",
 ];
@@ -37,7 +40,14 @@ const STARTER_QUICK_REPLIES = [
 const CATEGORY_QUICK_REPLIES = serviceCategories.map((c) => c.label);
 const CATEGORY_QUICK_REPLIES_WITH_BOOK = [...CATEGORY_QUICK_REPLIES, "Book now"];
 
+const SERVICES_PROMPT =
+  "ZenHome covers a lot of ground - what kind of project are you thinking about?";
+
 const GREETING_TEXT = `${about.summary} Ask about our services, how it works, or how to book.`;
+
+function idleResult(text: string, quickReplies: string[] = STARTER_QUICK_REPLIES): BotResult {
+  return { text, quickReplies, mode: "idle", categoryStep: null };
+}
 
 function hasAny(text: string, keywords: string[]): boolean {
   return keywords.some((keyword) => {
@@ -75,12 +85,13 @@ function getBotResponse(input: string, mode: Mode): BotResult {
         text: formatCategoryListing(category),
         quickReplies: CATEGORY_QUICK_REPLIES_WITH_BOOK,
         mode: "category",
+        categoryStep: "detail",
       };
     }
   }
 
   if (hasAny(text, ["hi", "hello", "hey"])) {
-    return { text: GREETING_TEXT, quickReplies: STARTER_QUICK_REPLIES, mode: "idle" };
+    return idleResult(GREETING_TEXT);
   }
 
   if (
@@ -92,35 +103,32 @@ function getBotResponse(input: string, mode: Mode): BotResult {
       "about zenhome",
     ])
   ) {
-    return { text: about.summary, quickReplies: STARTER_QUICK_REPLIES, mode: "idle" };
+    return idleResult(about.summary);
   }
 
   if (hasAny(text, ["service", "services", "offer", "what do you do"])) {
     return {
-      text: "ZenHome covers a lot of ground - what kind of project are you thinking about?",
+      text: SERVICES_PROMPT,
       quickReplies: CATEGORY_QUICK_REPLIES,
       mode: "category",
+      categoryStep: "list",
     };
   }
 
   if (hasAny(text, ["how it works", "how does it work", "process"])) {
-    return {
-      text: "Here's how it works:\n" + howItWorks.map((step, i) => `${i + 1}. ${step}`).join("\n"),
-      quickReplies: STARTER_QUICK_REPLIES,
-      mode: "idle",
-    };
+    return idleResult(
+      "Here's how it works:\n" + howItWorks.map((step, i) => `${i + 1}. ${step}`).join("\n")
+    );
   }
 
   if (hasAny(text, ["book", "schedule", "appointment", "consult"])) {
-    return { text: booking.cta, quickReplies: STARTER_QUICK_REPLIES, mode: "idle" };
+    return idleResult(booking.cta);
   }
 
   if (hasAny(text, ["contact", "phone", "call", "text", "number", "reach"])) {
-    return {
-      text: `You can reach us at ${contact.phone} — call or text, we usually respond in under a minute.`,
-      quickReplies: STARTER_QUICK_REPLIES,
-      mode: "idle",
-    };
+    return idleResult(
+      `You can reach us at ${contact.phone} — call or text, we usually respond in under a minute.`
+    );
   }
 
   if (
@@ -135,36 +143,30 @@ function getBotResponse(input: string, mode: Mode): BotResult {
       "trust",
     ])
   ) {
-    return {
-      text: `${trust.rating}. Licensed: ${trust.licenses.join(", ")}.`,
-      quickReplies: STARTER_QUICK_REPLIES,
-      mode: "idle",
-    };
+    return idleResult(`${trust.rating}. Licensed: ${trust.licenses.join(", ")}.`);
   }
 
   if (hasAny(text, ["area", "where", "location", "serve", "zip"])) {
-    return {
-      text: `We serve ${serviceArea.states.join(" and ")} — including ${serviceArea.cities.join(
-        ", "
-      )} — and we're ${serviceArea.note.toLowerCase()}`,
-      quickReplies: STARTER_QUICK_REPLIES,
-      mode: "idle",
-    };
+    return idleResult(serviceAreaMessage);
   }
 
-  return { text: fallback.message, quickReplies: STARTER_QUICK_REPLIES, mode: "idle" };
+  return idleResult(fallback.message);
 }
 
 let nextId = 1;
 
 export default function ChatWidget() {
-  const [isOpen, setIsOpen] = useState(false);
+  const messagesEndRef = useRef<HTMLDivElement>(null);
   const [messages, setMessages] = useState<Message[]>([
     { id: nextId++, role: "bot", text: GREETING_TEXT },
   ]);
   const [quickReplies, setQuickReplies] = useState<string[]>(STARTER_QUICK_REPLIES);
   const [mode, setMode] = useState<Mode>("idle");
   const [input, setInput] = useState("");
+
+  useEffect(() => {
+    messagesEndRef.current?.scrollIntoView({ behavior: "smooth" });
+  }, [messages]);
 
   function sendMessage(rawText: string) {
     const trimmed = rawText.trim();
@@ -180,88 +182,94 @@ export default function ChatWidget() {
     setInput("");
   }
 
+  function handleBack() {
+    if (mode !== "category") return;
+
+    setMode("idle");
+    setQuickReplies(STARTER_QUICK_REPLIES);
+  }
+
   function handleSend(e: React.FormEvent) {
     e.preventDefault();
     sendMessage(input);
   }
 
+  const showBackButton = mode === "category";
+
   return (
-    <div className="fixed bottom-4 right-4 z-50 flex flex-col items-end gap-2">
-      {isOpen && (
-        <div className="flex h-[28rem] w-80 flex-col overflow-hidden rounded-2xl border border-zinc-200 bg-white shadow-xl dark:border-zinc-800 dark:bg-zinc-900">
-          <div className="flex items-center justify-between bg-zinc-900 px-4 py-3 dark:bg-zinc-800">
-            <span className="font-semibold text-white">ZenHome Assistant</span>
-            <button
-              onClick={() => setIsOpen(false)}
-              aria-label="Close chat"
-              className="text-zinc-300 hover:text-white"
+    <div className="flex h-dvh min-h-0 w-full flex-col bg-white dark:bg-zinc-900">
+      <header className="flex shrink-0 items-center bg-zinc-900 px-[max(1rem,env(safe-area-inset-left))] pb-4 pr-[max(1rem,env(safe-area-inset-right))] pt-[max(1rem,env(safe-area-inset-top))] dark:bg-zinc-800">
+        <span className="text-base font-semibold text-white sm:text-lg">ZenHome Assistant</span>
+      </header>
+
+      <div className="min-h-0 flex-1 space-y-3 overflow-y-auto overscroll-y-contain px-[max(1rem,env(safe-area-inset-left))] py-4 pr-[max(1rem,env(safe-area-inset-right))] sm:space-y-4">
+        {messages.map((message) => (
+          <div
+            key={message.id}
+            className={`flex ${
+              message.role === "user" ? "justify-end" : "justify-start"
+            }`}
+          >
+            <p
+              className={`max-w-[90%] whitespace-pre-line break-words rounded-2xl px-4 py-3 text-base leading-relaxed sm:max-w-[85%] md:max-w-[80%] lg:max-w-[75%] ${
+                message.role === "user"
+                  ? "bg-zinc-900 text-white dark:bg-zinc-700"
+                  : "bg-zinc-100 text-zinc-900 dark:bg-zinc-800 dark:text-zinc-100"
+              }`}
             >
-              ✕
+              {message.text}
+            </p>
+          </div>
+        ))}
+        <div ref={messagesEndRef} />
+      </div>
+
+      {(showBackButton || quickReplies.length > 0) && (
+        <div className="flex max-h-[40dvh] shrink-0 flex-col gap-2 overflow-y-auto overscroll-y-contain border-t border-zinc-200 p-3 pb-0 dark:border-zinc-800 sm:max-h-none">
+          {showBackButton && (
+            <button
+              type="button"
+              onClick={handleBack}
+              className="min-h-11 self-start rounded-full border border-zinc-300 px-4 py-2 text-sm font-medium text-zinc-700 hover:bg-zinc-100 active:bg-zinc-200 dark:border-zinc-700 dark:text-zinc-300 dark:hover:bg-zinc-800 dark:active:bg-zinc-700"
+            >
+              ← Back
             </button>
-          </div>
-
-          <div className="flex-1 space-y-3 overflow-y-auto p-3">
-            {messages.map((message) => (
-              <div
-                key={message.id}
-                className={`flex ${
-                  message.role === "user" ? "justify-end" : "justify-start"
-                }`}
-              >
-                <p
-                  className={`max-w-[85%] whitespace-pre-line rounded-xl px-3 py-2 text-sm ${
-                    message.role === "user"
-                      ? "bg-zinc-900 text-white dark:bg-zinc-700"
-                      : "bg-zinc-100 text-zinc-900 dark:bg-zinc-800 dark:text-zinc-100"
-                  }`}
-                >
-                  {message.text}
-                </p>
-              </div>
-            ))}
-          </div>
-
+          )}
           {quickReplies.length > 0 && (
-            <div className="flex flex-wrap gap-2 border-t border-zinc-200 p-2 dark:border-zinc-800">
+            <div className="flex flex-wrap gap-2">
               {quickReplies.map((reply) => (
                 <button
                   key={reply}
+                  type="button"
                   onClick={() => sendMessage(reply)}
-                  className="rounded-full border border-zinc-300 px-3 py-1 text-xs font-medium text-zinc-700 hover:bg-zinc-100 dark:border-zinc-700 dark:text-zinc-300 dark:hover:bg-zinc-800"
+                  className="min-h-11 rounded-full border border-zinc-300 px-4 py-2 text-sm font-medium text-zinc-700 hover:bg-zinc-100 active:bg-zinc-200 dark:border-zinc-700 dark:text-zinc-300 dark:hover:bg-zinc-800 dark:active:bg-zinc-700"
                 >
                   {reply}
                 </button>
               ))}
             </div>
           )}
-
-          <form
-            onSubmit={handleSend}
-            className="flex gap-2 border-t border-zinc-200 p-2 dark:border-zinc-800"
-          >
-            <input
-              value={input}
-              onChange={(e) => setInput(e.target.value)}
-              placeholder="Ask a question..."
-              aria-label="Message"
-              className="flex-1 rounded-lg border border-zinc-300 bg-transparent px-3 py-2 text-sm text-zinc-900 outline-none focus:border-zinc-500 dark:border-zinc-700 dark:text-zinc-100"
-            />
-            <button
-              type="submit"
-              className="rounded-lg bg-zinc-900 px-3 py-2 text-sm font-medium text-white hover:bg-zinc-700 dark:bg-zinc-700 dark:hover:bg-zinc-600"
-            >
-              Send
-            </button>
-          </form>
         </div>
       )}
 
-      <button
-        onClick={() => setIsOpen((open) => !open)}
-        className="rounded-full bg-zinc-900 px-5 py-3 font-medium text-white shadow-lg hover:bg-zinc-700 dark:bg-zinc-700 dark:hover:bg-zinc-600"
+      <form
+        onSubmit={handleSend}
+        className="flex shrink-0 gap-2 border-t border-zinc-200 p-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] pl-[max(0.75rem,env(safe-area-inset-left))] pr-[max(0.75rem,env(safe-area-inset-right))] dark:border-zinc-800"
       >
-        {isOpen ? "Close chat" : "Chat with us"}
-      </button>
+          <input
+            value={input}
+            onChange={(e) => setInput(e.target.value)}
+            placeholder="Ask a question..."
+            aria-label="Message"
+            className="min-h-11 min-w-0 flex-1 rounded-xl border border-zinc-300 bg-transparent px-4 py-2 text-base text-zinc-900 outline-none focus:border-zinc-500 dark:border-zinc-700 dark:text-zinc-100"
+          />
+          <button
+            type="submit"
+            className="min-h-11 shrink-0 rounded-xl bg-zinc-900 px-4 py-2 text-base font-medium text-white hover:bg-zinc-700 active:bg-zinc-800 dark:bg-zinc-700 dark:hover:bg-zinc-600 dark:active:bg-zinc-500"
+          >
+            Send
+        </button>
+      </form>
     </div>
   );
 }
