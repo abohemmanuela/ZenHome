@@ -49,18 +49,62 @@ function idleResult(text: string, quickReplies: string[] = STARTER_QUICK_REPLIES
   return { text, quickReplies, mode: "idle", categoryStep: null };
 }
 
+function fallbackResult(): BotResult {
+  return idleResult(fallback.message);
+}
+
+function levenshtein(a: string, b: string): number {
+  if (a.length === 0) return b.length;
+  if (b.length === 0) return a.length;
+
+  let prev = Array.from({ length: b.length + 1 }, (_, i) => i);
+  let curr = new Array<number>(b.length + 1);
+
+  for (let i = 1; i <= a.length; i++) {
+    curr[0] = i;
+    for (let j = 1; j <= b.length; j++) {
+      const cost = a[i - 1] === b[j - 1] ? 0 : 1;
+      curr[j] = Math.min(prev[j] + 1, curr[j - 1] + 1, prev[j - 1] + cost);
+    }
+    [prev, curr] = [curr, prev];
+  }
+
+  return prev[b.length];
+}
+
+function maxEditDistance(word: string): number {
+  if (word.length <= 3) return 0;
+  if (word.length <= 5) return 1;
+  return 2;
+}
+
+function wordsMatchFuzzy(word: string, keyword: string): boolean {
+  if (word === keyword) return true;
+  const limit = maxEditDistance(keyword);
+  if (limit === 0) return false;
+  return levenshtein(word, keyword) <= limit;
+}
+
 function hasAny(text: string, keywords: string[]): boolean {
+  const words = text.split(/\W+/).filter(Boolean);
+
   return keywords.some((keyword) => {
-    if (keyword.includes(" ")) return text.includes(keyword);
+    if (keyword.includes(" ")) {
+      return text.includes(keyword);
+    }
+
     const escaped = keyword.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-    return new RegExp(`\\b${escaped}\\b`).test(text);
+    if (new RegExp(`\\b${escaped}\\b`).test(text)) return true;
+
+    return words.some((word) => wordsMatchFuzzy(word, keyword));
   });
 }
 
 function matchCategory(text: string): ServiceCategory | undefined {
-  return serviceCategories.find((category) =>
-    hasAny(text, [category.label.toLowerCase(), category.key])
-  );
+  return serviceCategories.find((category) => {
+    const identifiers = [category.label.toLowerCase(), category.key, category.key.replace(/-/g, " ")];
+    return identifiers.some((identifier) => hasAny(text, [identifier]));
+  });
 }
 
 function formatCategoryListing(category: ServiceCategory): string {
@@ -75,6 +119,46 @@ function formatCategoryListing(category: ServiceCategory): string {
   );
 }
 
+function matchesNonCategoryIntent(text: string): boolean {
+  if (hasAny(text, ["hi", "hello", "hey"])) return true;
+
+  if (
+    hasAny(text, [
+      "zenhome do",
+      "is zenhome",
+      "purpose of zenhome",
+      "who are you",
+      "about zenhome",
+    ])
+  ) {
+    return true;
+  }
+
+  if (hasAny(text, ["service", "services", "offer", "what do you do"])) return true;
+  if (hasAny(text, ["how it works", "how does it work", "process"])) return true;
+  if (hasAny(text, ["book", "schedule", "appointment", "consult"])) return true;
+  if (hasAny(text, ["contact", "phone", "call", "text", "number", "reach"])) return true;
+
+  if (
+    hasAny(text, [
+      "review",
+      "reviews",
+      "rating",
+      "ratings",
+      "license",
+      "licensed",
+      "insured",
+      "trust",
+    ])
+  ) {
+    return true;
+  }
+
+  if (hasAny(text, ["area", "where", "location", "serve", "zip"])) return true;
+
+  return false;
+}
+
 function getBotResponse(input: string, mode: Mode): BotResult {
   const text = input.toLowerCase();
 
@@ -87,6 +171,10 @@ function getBotResponse(input: string, mode: Mode): BotResult {
         mode: "category",
         categoryStep: "detail",
       };
+    }
+
+    if (!matchesNonCategoryIntent(text)) {
+      return fallbackResult();
     }
   }
 
@@ -150,7 +238,7 @@ function getBotResponse(input: string, mode: Mode): BotResult {
     return idleResult(serviceAreaMessage);
   }
 
-  return idleResult(fallback.message);
+  return fallbackResult();
 }
 
 let nextId = 1;
