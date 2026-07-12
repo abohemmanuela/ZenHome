@@ -1,7 +1,6 @@
 "use client";
 
-import { useChat } from "@ai-sdk/react";
-import { DefaultChatTransport, type UIMessage } from "ai";
+import type { UIMessage } from "ai";
 import { useEffect, useRef, useState } from "react";
 import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
@@ -18,17 +17,18 @@ const STARTER_QUICK_REPLIES = [
 const GREETING_TEXT = `${about.summary} Ask about our services, how it works, or how to book.`;
 const ERROR_MESSAGE = fallback.message;
 
-const WELCOME_MESSAGE: UIMessage = {
-  id: "welcome",
-  role: "assistant",
-  parts: [{ type: "text", text: GREETING_TEXT }],
+type ChatMessage = {
+  id: string;
+  role: "user" | "assistant";
+  text: string;
 };
 
-function getMessageText(message: UIMessage): string {
-  return message.parts
-    .filter((part): part is { type: "text"; text: string } => part.type === "text")
-    .map((part) => part.text)
-    .join("");
+function toUIMessages(messages: ChatMessage[]): UIMessage[] {
+  return messages.map((message) => ({
+    id: message.id,
+    role: message.role,
+    parts: [{ type: "text", text: message.text }],
+  }));
 }
 
 const BUBBLE_CLASSES =
@@ -69,26 +69,54 @@ function AssistantMessage({ text }: { text: string }) {
 
 export default function ChatWidget() {
   const messagesEndRef = useRef<HTMLDivElement>(null);
+  const [messages, setMessages] = useState<ChatMessage[]>([
+    { id: "welcome", role: "assistant", text: GREETING_TEXT },
+  ]);
   const [input, setInput] = useState("");
-
-  const { messages, sendMessage, status, error, clearError } = useChat({
-    transport: new DefaultChatTransport({ api: "/api/chat" }),
-    messages: [WELCOME_MESSAGE],
-  });
-
-  const isLoading = status === "submitted" || status === "streaming";
+  const [isLoading, setIsLoading] = useState(false);
+  const [error, setError] = useState(false);
 
   useEffect(() => {
     messagesEndRef.current?.scrollIntoView({ behavior: "smooth" });
   }, [messages, error, isLoading]);
 
-  function handleSendMessage(text: string) {
+  async function handleSendMessage(text: string) {
     const trimmed = text.trim();
     if (!trimmed || isLoading) return;
 
-    clearError();
-    sendMessage({ text: trimmed });
+    const userMessage: ChatMessage = {
+      id: crypto.randomUUID(),
+      role: "user",
+      text: trimmed,
+    };
+    const nextMessages = [...messages, userMessage];
+
+    setMessages(nextMessages);
+    setError(false);
+    setIsLoading(true);
     setInput("");
+
+    try {
+      const response = await fetch("/api/chat", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ messages: toUIMessages(nextMessages) }),
+      });
+
+      if (!response.ok) {
+        throw new Error("Chat request failed");
+      }
+
+      const data: { text: string } = await response.json();
+      setMessages((prev) => [
+        ...prev,
+        { id: crypto.randomUUID(), role: "assistant", text: data.text },
+      ]);
+    } catch {
+      setError(true);
+    } finally {
+      setIsLoading(false);
+    }
   }
 
   function handleSend(e: React.FormEvent) {
@@ -103,27 +131,20 @@ export default function ChatWidget() {
       </header>
 
       <div className="min-h-0 flex-1 space-y-3 overflow-y-auto overscroll-y-contain px-[max(1rem,env(safe-area-inset-left))] py-4 pr-[max(1rem,env(safe-area-inset-right))] sm:space-y-4">
-        {messages.map((message) => {
-          const text = getMessageText(message);
-          if (!text) return null;
-
-          return (
-            <div
-              key={message.id}
-              className={`flex ${message.role === "user" ? "justify-end" : "justify-start"}`}
-            >
-              {message.role === "user" ? (
-                <p
-                  className={`${BUBBLE_CLASSES} bg-zinc-900 text-white dark:bg-zinc-700`}
-                >
-                  {text}
-                </p>
-              ) : (
-                <AssistantMessage text={text} />
-              )}
-            </div>
-          );
-        })}
+        {messages.map((message) => (
+          <div
+            key={message.id}
+            className={`flex ${message.role === "user" ? "justify-end" : "justify-start"}`}
+          >
+            {message.role === "user" ? (
+              <p className={`${BUBBLE_CLASSES} bg-zinc-900 text-white dark:bg-zinc-700`}>
+                {message.text}
+              </p>
+            ) : (
+              <AssistantMessage text={message.text} />
+            )}
+          </div>
+        ))}
 
         {isLoading && (
           <div className="flex justify-start">
