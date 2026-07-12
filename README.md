@@ -40,7 +40,7 @@ zenhome-chatbot/
 
 ## Testing
  
-A full testing plan covering core functionality, booking guidance, edge cases, failure handling, hallucination checks, security/abuse attempts, and conversation flow is maintained separately (see `ZenHome Chatbot Testing Plan.md`).
+A full testing plan covering core functionality, booking guidance, edge cases, failure handling, hallucination checks, security/abuse attempts, and conversation flow is maintained separately (see `ZenHome_Chatbot_Testing_Plan.md`).
  
 ## Known Limitations
  
